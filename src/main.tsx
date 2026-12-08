@@ -658,7 +658,7 @@ function App() {
     <dialog ref={modal} aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); if (!busy) setDialog(undefined) }}>
       <div className="dialog-heading"><h2 id="dialog-title">{dialog && dialogTitles[dialog]}</h2><button className="icon" aria-label="닫기" disabled={busy} onClick={() => setDialog(undefined)}><X size={20}/></button></div>
       {dialog === 'settings' && <div className="settings-option">
-        <label htmlFor="legacy-layout">구 레이아웃 복구</label>
+        <label htmlFor="legacy-layout">모바일 UI 호환</label>
         <input id="legacy-layout" type="checkbox" checked={legacyLayout} aria-describedby="legacy-layout-description"
           onChange={event => updateLegacyLayout(event.target.checked)}/>
         <p id="legacy-layout-description">주제 추가, 의견 추가, 댓글 추가 버튼을 표시합니다.</p>
