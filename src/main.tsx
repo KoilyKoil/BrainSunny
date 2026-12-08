@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, Cloud, Download, Folder, Heart, Info, Link2, LogIn, Menu, MessageCircle, Plus, Settings, Sun, Upload, X } from 'lucide-react'
-import { colors, copyProject, exportProject, isProject, loadProjects, localKey, uid, type Color, type Idea, type Line, type Project, type Topic } from './model'
-import { getShared, saveShared, supabase, type Change, type SharedProject } from './cloud'
+import { colors, copyProject, defaultProject, exportProject, isProject, loadProjects, localKey, uid, type Color, type Idea, type Line, type Project, type Topic } from './model'
+import { createAccountProject, ensureDefaultProject, getShared, saveShared, supabase, type Change, type SharedProject } from './cloud'
 import { ClotheslineTrack, CommentPanel, InlineForm } from './board'
 import './style.css'
 
@@ -18,6 +18,9 @@ const addLabels = { line: '빨랫줄 추가', topic: '주제 추가', idea: '의
 const editLabels = { line: '빨랫줄 이름 수정', topic: '주제 수정', idea: '의견 수정', comment: '댓글 수정' }
 const palettes = { sky: '하늘', sun: '노랑', lilac: '보라', mint: '초록', peach: '분홍' }
 const legacyLayoutKey = 'brainsunny.legacyLayout'
+const guestKey = 'brainsunny.localMode'
+const emptyBoard: Project = { id: '', title: 'BrainSunny', lines: [] }
+type DragSource = { kind: 'idea'; idea: Idea } | { kind: 'topic'; topic: Topic }
 const appUrl = new URL(location.pathname.replace(/\/index\.html$/, '/'), location.origin)
 const pendingInviteKey = 'brainsunny.invite:' + appUrl.pathname
 const authReturn = new URLSearchParams(location.search).has('code') ||
@@ -75,12 +78,23 @@ function ropeAt(x: number, y: number) {
   return rope && y >= rope.top && y <= rope.bottom ? lane : undefined
 }
 
+function dropLane(source: DragSource, x: number, y: number) {
+  return source.kind === 'idea' ? ropeAt(x, y) : document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-line]')
+}
+
 function App() {
-  const [projects, setProjects] = useState(loadProjects)
+  const [guestMode, setGuestMode] = useState(() => localStorage.getItem(guestKey) === 'true')
+  const [projects, setProjects] = useState(() => {
+    const boards = loadProjects()
+    return guestMode && !boards.length ? [defaultProject()] : boards
+  })
   const localProjects = useRef(projects)
   const [shared, setShared] = useState<SharedProject[]>([])
-  const [active, setActive] = useState(projects[0].id)
+  const [active, setActive] = useState<string | undefined>(projects[0]?.id)
   const [user, setUser] = useState<string>()
+  const sessionUser = useRef<string | undefined>(undefined)
+  const [authReady, setAuthReady] = useState(!supabase)
+  const [accountError, setAccountError] = useState(false)
   const [expanded, setExpanded] = useState<string>()
   const [selected, setSelected] = useState<string>()
   const [editor, setEditor] = useState<Editor>()
@@ -102,15 +116,19 @@ function App() {
   const modal = useRef<HTMLDialogElement>(null)
   const boardViewport = useRef<HTMLElement>(null)
   const dragPreview = useRef<HTMLDivElement>(null)
-  const selectedBoard = shared.find(board => board.id === active)
-  const project = selectedBoard?.data ?? projects.find(board => board.id === active) ?? projects[0]
+  const selectedBoard = user ? shared.find(board => board.id === active) ?? shared.find(board => board.owner === user) ?? shared[0] : undefined
+  const project = user ? selectedBoard?.data ?? emptyBoard
+    : guestMode && authReady ? projects.find(board => board.id === active) ?? projects[0] ?? emptyBoard : emptyBoard
+  const boardReady = Boolean(project.id)
+  const accessPrompt = authReady && !user && !guestMode
   const owner = !selectedBoard || selectedBoard.owner === user
   const actor = selectedBoard ? user! : 'local'
   const confirmable = owner
-  const activeDrag = useRef<{ id: number; x: number; y: number; started: boolean; idea: Idea } | null>(null)
+  const activeDrag = useRef<{ id: number; x: number; y: number; started: boolean; source: DragSource } | null>(null)
   const blockClickUntil = useRef(0)
   const textClickTimer = useRef<number | undefined>(undefined)
   const dirtyText = useRef(false)
+  const shownTutorials = useRef(new Set<string>())
 
   function notify(error: unknown) {
     setMessage(typeof error === 'string' ? error : (error as { message?: string })?.message ?? '작업을 완료할 수 없습니다.')
@@ -140,25 +158,59 @@ function App() {
     setProjects(next)
   }
 
-  async function refresh() {
-    return getShared().then(boards => {
+  async function refresh(expectedUser = user) {
+    const boards = await getShared()
+    if (expectedUser && sessionUser.current === expectedUser) {
       setShared(current => boards.map(board => {
         const previous = current.find(item => item.id === board.id)
         return previous && previous.revision > board.revision ? previous : board
       }))
-    })
+    }
+    return boards
+  }
+
+  async function openAccount(userId: string) {
+    setAccountError(false)
+    try {
+      const boards = await getShared()
+      if (sessionUser.current !== userId) return
+      const created = await ensureDefaultProject(userId, boards)
+      if (sessionUser.current !== userId) return
+      if (created) await refresh(userId)
+      else setShared(current => boards.map(board => {
+        const latest = current.find(item => item.id === board.id)
+        return latest && latest.revision > board.revision ? latest : board
+      }))
+    } catch (error) {
+      if (sessionUser.current !== userId) return
+      setAccountError(true)
+      notify(error)
+    }
   }
 
   useEffect(() => {
+    if (!guestMode) return
     try { localStorage.setItem(localKey, JSON.stringify(projects)) }
     catch { setMessage('브라우저 저장 공간에 저장할 수 없습니다. JSON으로 내보내 주세요.') }
-  }, [projects])
+  }, [guestMode, projects])
 
   useEffect(() => {
     const client = supabase
     if (!client) return
     const { data } = client.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user.id)
+      const id = session?.user.id
+      if (sessionUser.current !== id) {
+        sessionUser.current = id
+        setShared([])
+        setUser(id)
+        setActive(undefined)
+        setExpanded(undefined)
+        setSelected(undefined)
+        closeEditor()
+        finishDrag()
+        setDialog(undefined)
+      }
+      setAuthReady(true)
       if (event === 'INITIAL_SESSION' && !session && authReturn) {
         notify('로그인 링크를 확인할 수 없습니다. 링크를 요청한 브라우저에서 새로 요청해 주세요.')
       }
@@ -172,17 +224,18 @@ function App() {
       setShared([])
       return
     }
-    const update = () => { void refresh().catch(notify) }
+    let loaded = false
+    const update = () => { if (loaded) void refresh(user).catch(notify) }
     const channel = client.channel('brain-sunny-boards')
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'boards' }, update)
       .subscribe(status => { if (status === 'SUBSCRIBED') update() })
-    update()
+    void openAccount(user).then(() => { loaded = true })
     window.addEventListener('focus', update)
     return () => { window.removeEventListener('focus', update); void client.removeChannel(channel) }
   }, [user])
 
   useEffect(() => {
-    if (!invite || !user || !supabase) return
+    if (!invite || !user || !supabase || !boardReady) return
     const token = invite
     const join = async () => {
       const { data, error } = await supabase!.rpc('join_board', { invite_token: token })
@@ -190,13 +243,13 @@ function App() {
       localStorage.removeItem(pendingInviteKey)
       if (inviteFromHash() === token) history.replaceState(null, '', appUrl)
       setInvite(undefined)
-      await refresh()
-      setDialog(undefined)
+      await refresh(user)
+      if (sessionUser.current !== user) return
       select(data)
       notify('공동 프로젝트에 참여했습니다.')
     }
     void join().catch(notify)
-  }, [invite, user])
+  }, [invite, user, boardReady])
 
   useEffect(() => {
     const update = () => setInvite(inviteFromHash())
@@ -222,13 +275,32 @@ function App() {
       const { top, bottom } = viewport.getBoundingClientRect()
       if (pointer.y < top + 48) viewport.scrollTop -= 14
       if (pointer.y > bottom - 48) viewport.scrollTop += 14
-      const lane = ropeAt(pointer.x, pointer.y)
+      const lane = dropLane(pointer.source, pointer.x, pointer.y)
+      const track = lane?.querySelector<HTMLElement>('.lane-scroll')
+      if (track && pointer.source.kind === 'topic') {
+        const { left, right } = track.getBoundingClientRect()
+        if (pointer.x < left + 30) track.scrollLeft -= 12
+        if (pointer.x > right - 30) track.scrollLeft += 12
+      }
       setDrop(lane?.dataset.line)
     }, 35)
     return () => window.clearInterval(timer)
   }, [dragging])
 
-  const dialogOpen = Boolean(dialog)
+  const visibleDialog = accessPrompt ? 'login' : dialog
+  const dialogOpen = Boolean(visibleDialog)
+  useEffect(() => {
+    if (!boardReady || visibleDialog) return
+    const key = 'brainsunny.tutorial.v1:' + (user ?? 'local')
+    if (shownTutorials.current.has(key)) return
+    shownTutorials.current.add(key)
+    try {
+      if (localStorage.getItem(key) === 'true') return
+      localStorage.setItem(key, 'true')
+    } catch { /* Show once per session when storage is unavailable. */ }
+    setDialog('info')
+  }, [boardReady, visibleDialog, user])
+
   useEffect(() => {
     if (dialogOpen && !modal.current?.open) modal.current?.showModal()
     if (!dialogOpen && modal.current?.open) modal.current.close()
@@ -243,6 +315,7 @@ function App() {
   }, [message])
 
   async function mutate(change: Change) {
+    if (!project.id) return
     if (selectedBoard) {
       await saveShared(selectedBoard.id, change)
       await refresh()
@@ -254,6 +327,15 @@ function App() {
       change(draft)
       return draft
     }))
+  }
+
+  function continueLocal() {
+    if (!localProjects.current.length) updateLocalProjects(() => [defaultProject()])
+    try { localStorage.setItem(guestKey, 'true') }
+    catch { notify('이 브라우저에 설정을 저장할 수 없습니다.') }
+    setGuestMode(true)
+    setDialog(undefined)
+    select(localProjects.current[0].id)
   }
 
   function canSwitchEditor() {
@@ -304,13 +386,25 @@ function App() {
     finally { setSavingText(false) }
   }
 
-  function createProject(values: FormData) {
+  async function storeProject(board: Project) {
+    if (user) {
+      await createAccountProject(board)
+      await refresh(user)
+      if (sessionUser.current !== user) return
+    } else {
+      updateLocalProjects(items => [...items, board])
+    }
+    select(board.id)
+  }
+
+  async function createProject(values: FormData) {
     const title = String(values.get('title') ?? '').trim()
     if (!title) return
     if (!canSwitchEditor()) return
-    const id = uid()
-    updateLocalProjects(items => [...items, { id, title, lines: [newLine()] }])
-    select(id)
+    setBusy(true)
+    try { await storeProject({ id: uid(), title, lines: [newLine()] }) }
+    catch (error) { notify(error) }
+    finally { setBusy(false) }
   }
 
   async function addLine() {
@@ -354,11 +448,23 @@ function App() {
     }).then(() => notify('의견을 새 주제로 걸었습니다.')).catch(notify)
   }
 
-  function startDrag(event: PointerEvent<HTMLElement>, idea: Idea) {
+  function moveTopic(topicId: string, lineId: string, beforeTopic?: string) {
+    void mutate(draft => {
+      const from = draft.lines.find(line => line.topics.some(topic => topic.id === topicId))
+      const to = draft.lines.find(line => line.id === lineId)
+      if (!from || !to) throw new Error('이동할 포스트잇 또는 빨랫줄을 찾을 수 없습니다.')
+      const [topic] = from.topics.splice(from.topics.findIndex(item => item.id === topicId), 1)
+      const index = to.topics.findIndex(item => item.id === beforeTopic)
+      to.topics.splice(index === -1 ? to.topics.length : index, 0, topic)
+    }).catch(notify)
+  }
+
+  function startDrag(event: PointerEvent<HTMLElement>, source: DragSource) {
     if (event.button !== 0 || !event.isPrimary) return
     const target = event.target as Element
+    if (target.closest('.origin')) return
     target.setPointerCapture(event.pointerId)
-    activeDrag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, idea, started: false }
+    activeDrag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, source, started: false }
   }
 
   function moveDrag(event: PointerEvent) {
@@ -366,6 +472,7 @@ function App() {
     if (!state || state.id !== event.pointerId) return
     if (!state.started) {
       if (Math.hypot(event.clientX - state.x, event.clientY - state.y) < 6) return
+      if (!canSwitchEditor()) { finishDrag(event); return }
       window.clearTimeout(textClickTimer.current)
       state.started = true
       setDragging(true)
@@ -373,7 +480,7 @@ function App() {
     state.x = event.clientX
     state.y = event.clientY
     if (dragPreview.current) dragPreview.current.style.transform = `translate(${state.x + 13}px, ${state.y + 13}px)`
-    setDrop(ropeAt(state.x, state.y)?.dataset.line)
+    setDrop(dropLane(state.source, state.x, state.y)?.dataset.line)
   }
 
   function finishDrag(event?: PointerEvent, allowDrop = false) {
@@ -382,13 +489,16 @@ function App() {
     activeDrag.current = null
     if (state.started) {
       blockClickUntil.current = Date.now() + 300
-      const lane = allowDrop && event ? ropeAt(event.clientX, event.clientY) : undefined
+      const source = state.source
+      const lane = allowDrop && event ? dropLane(source, event.clientX, event.clientY) : undefined
       if (event && lane?.dataset.line) {
         const card = Array.from(lane.querySelectorAll<HTMLElement>('[data-topic]')).find(item => {
+          if (source.kind === 'topic' && item.dataset.topic === source.topic.id) return false
           const bounds = item.getBoundingClientRect()
           return event.clientX < bounds.left + bounds.width / 2
         })
-        promote(state.idea, lane.dataset.line, card?.dataset.topic)
+        if (source.kind === 'idea') promote(source.idea, lane.dataset.line, card?.dataset.topic)
+        else moveTopic(source.topic.id, lane.dataset.line, card?.dataset.topic)
       }
     }
     setDragging(false)
@@ -401,33 +511,18 @@ function App() {
       const input = JSON.parse(await file.text())
       if (input?.version !== 1 || !isProject(input.project)) throw new Error('BrainSunny에서 내보낸 JSON 파일을 선택해 주세요.')
       const board = copyProject(input.project)
-      updateLocalProjects(items => [...items, board])
-      select(board.id)
+      await storeProject(board)
       notify('내 프로젝트에 사본을 만들었습니다.')
     } catch (error) { notify(error) }
   }
 
   async function share(rotate = false) {
     if (!supabase) return
-    if (!selectedBoard && !canSwitchEditor()) return
     if (!user) { setDialog('login'); return }
+    if (!selectedBoard) return
     setBusy(true)
     try {
-      let id = selectedBoard?.id
-      if (!id) {
-        const board = structuredClone(project)
-        const publishedKey = 'brainsunny.published.' + user + '.' + project.id
-        board.id = localStorage.getItem(publishedKey) ?? uid()
-        localStorage.setItem(publishedKey, board.id)
-        board.lines.forEach(line => line.topics.forEach(topic => topic.ideas.forEach(idea => {
-          idea.likes = idea.likes.map(like => like === 'local' ? user : like)
-        })))
-        const { data, error } = await supabase.rpc('create_board', { board_data: board })
-        if (error) throw error
-        id = data as string
-        await refresh()
-        select(id)
-      }
+      const id = selectedBoard.id
       const { data, error } = await supabase.rpc('board_invite', { board_id: id, rotate_token: rotate })
       if (error) throw error
       await refreshMembers(id)
@@ -456,6 +551,7 @@ function App() {
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!supabase || !canSwitchEditor()) return
     const email = String(new FormData(event.currentTarget).get('email'))
     setBusy(true)
     try {
@@ -464,7 +560,7 @@ function App() {
       } else {
         localStorage.removeItem(pendingInviteKey)
       }
-      const { error } = await supabase!.auth.signInWithOtp({ email, options: { emailRedirectTo: appUrl.href } })
+      const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: appUrl.href } })
       if (error) throw error
       setDialog(undefined)
       notify('이메일로 보낸 로그인 링크를 이 브라우저에서 열어 주세요.')
@@ -476,10 +572,12 @@ function App() {
     if (!canSwitchEditor()) return
     const { error } = await supabase!.auth.signOut()
     if (error) notify(error)
-    else select(projects[0].id)
   }
 
   const dialogTitles = { info: '조작 튜토리얼', login: '이메일로 로그인', share: '프로젝트 공유', settings: '설정' }
+  const ownProjects = user ? shared.filter(board => board.owner === user).map(board => board.data) : projects
+  const joinedProjects = user ? shared.filter(board => board.owner !== user) : []
+  const dragSource = activeDrag.current?.source
   function openSource(source: string) {
     if (!canSwitchEditor()) return
     const topic = project.lines.flatMap(line => line.topics).find(item => item.ideas.some(idea => idea.id === source))
@@ -493,14 +591,14 @@ function App() {
   return <div className="app">
     <header className="topbar">
       <div className="brand-controls">
-        <button className="icon" aria-label="프로젝트 메뉴" aria-expanded={menu} aria-controls="projects-panel" onClick={() => setMenu(!menu)}><Menu size={21}/></button>
+        <button className="icon" aria-label="프로젝트 메뉴" aria-expanded={menu} aria-controls="projects-panel" disabled={!boardReady} onClick={() => setMenu(!menu)}><Menu size={21}/></button>
         <div className="brand"><span className="brand-icon"><Sun size={23}/></span>BrainSunny</div>
         <button className="icon tutorial-button" aria-label="조작 튜토리얼" onClick={() => setDialog('info')}><Info size={20}/></button>
       </div>
       <div className="top-actions">
-        <span className="storage"><Cloud size={15}/> {selectedBoard ? '공동 프로젝트' : '브라우저 저장'}</span>
+        {boardReady && <span className="storage"><Cloud size={15}/> {user ? '계정에 저장' : '브라우저 저장'}</span>}
         {supabase && <button className="button auth-action" aria-label={user ? '로그아웃' : '로그인'} onClick={() => user ? void logout() : setDialog('login')}><LogIn size={16}/><span>{user ? '로그아웃' : '로그인'}</span></button>}
-        <button className="button primary" onClick={() => supabase ? (selectedBoard && !owner ? notify('소유자가 초대 링크를 발급할 수 있습니다.') : void share()) : setDialog('share')} disabled={busy}><Link2 size={16}/> 공유</button>
+        <button className="button primary" onClick={() => supabase ? (selectedBoard && !owner ? notify('소유자가 초대 링크를 발급할 수 있습니다.') : void share()) : setDialog('share')} disabled={busy || !boardReady}><Link2 size={16}/> 공유</button>
       </div>
     </header>
 
@@ -510,33 +608,38 @@ function App() {
         <div className="nav-heading">프로젝트 <button className="icon" aria-label="프로젝트 만들기" onClick={() => setCreatingProject(true)}><Plus size={17}/></button></div>
         <div className="nav-list">
           <div className="nav-label">내 프로젝트</div>
-          {projects.map(board => <button key={board.id} className={'project-link ' + (active === board.id ? 'active' : '')} onClick={() => { if (canSwitchEditor()) select(board.id) }}><Folder size={17}/><span>{board.title}</span><ChevronRight size={15}/></button>)}
-          {shared.length > 0 && <div className="nav-label shared-label">공동 프로젝트</div>}
-          {shared.map(board => <button key={board.id} className={'project-link ' + (active === board.id ? 'active' : '')} onClick={() => { if (canSwitchEditor()) select(board.id) }}><Cloud size={17}/><span>{board.data.title}</span><ChevronRight size={15}/></button>)}
+          {ownProjects.map(board => <button key={board.id} className={'project-link ' + (project.id === board.id ? 'active' : '')} onClick={() => { if (canSwitchEditor()) select(board.id) }}><Folder size={17}/><span>{board.title}</span><ChevronRight size={15}/></button>)}
+          {joinedProjects.length > 0 && <div className="nav-label shared-label">공동 프로젝트</div>}
+          {joinedProjects.map(board => <button key={board.id} className={'project-link ' + (project.id === board.id ? 'active' : '')} onClick={() => { if (canSwitchEditor()) select(board.id) }}><Cloud size={17}/><span>{board.data.title}</span><ChevronRight size={15}/></button>)}
           {creatingProject
-            ? <InlineForm className="project-create" label="프로젝트 만들기" onSave={createProject} onCancel={() => setCreatingProject(false)}>
+            ? <InlineForm className="project-create" label="프로젝트 만들기" busy={busy} onSave={createProject} onCancel={() => setCreatingProject(false)}>
               <input name="title" aria-label="프로젝트 이름" placeholder="프로젝트 이름" maxLength={120} required/>
             </InlineForm>
             : <button className="new-project" onClick={() => setCreatingProject(true)}><Plus size={16}/> 새 프로젝트</button>}
         </div>
         <div className="file-actions">
           <button onClick={() => fileInput.current?.click()}><Upload size={16}/> 프로젝트 불러오기</button>
-          <button onClick={() => exportProject(project)}><Download size={16}/> JSON 내보내기</button>
+          <button disabled={!boardReady} onClick={() => exportProject(project)}><Download size={16}/> JSON 내보내기</button>
           <button onClick={() => setDialog('settings')}><Settings size={16}/> 설정</button>
           <input type="file" accept=".json,application/json" ref={fileInput} hidden onChange={event => { void importFile(event.target.files?.[0]); event.target.value = '' }}/>
         </div>
       </aside>
 
       <main className="main" aria-label={project.title} inert={menu}>
-        <button className="board-sun" aria-label="빨랫줄 추가" title="빨랫줄 추가" disabled={addingLine} onClick={() => void addLine()}>
+        {boardReady && <button className="board-sun" aria-label="빨랫줄 추가" title="빨랫줄 추가" disabled={addingLine} onClick={() => void addLine()}>
           <Sun aria-hidden="true" strokeWidth={2}/>
           <Plus className="sun-plus" aria-hidden="true" strokeWidth={2.6}/>
-        </button>
+        </button>}
         {invite && !user && <div className="invite-banner">공동 프로젝트 초대가 도착했습니다. {supabase ? <button className="button" onClick={() => setDialog('login')}>로그인하여 참여</button> : '이 배포에는 협업 연결이 필요합니다.'}</div>}
         <section ref={boardViewport} className={'board ' + (dragging ? 'dragging' : '')} aria-label="빨랫줄 보드"
           onPointerMove={moveDrag} onPointerUp={event => finishDrag(event, true)} onPointerCancel={event => finishDrag(event)}
           onLostPointerCapture={event => finishDrag(event)}>
           <div className="lanes" key={project.id}>
+            {!boardReady && !accessPrompt && <div className="board-status" role="status">
+              {user && accountError
+                ? <><p>계정의 프로젝트를 불러올 수 없습니다.</p><button className="button" onClick={() => void openAccount(user)}>다시 시도</button></>
+                : '프로젝트를 불러오는 중…'}
+            </div>}
             {project.lines.map(line => {
               const addTopic = () => openEditor({ kind: 'topic', line: line.id })
               const editingLine = editor?.kind === 'line' && editor.line === line.id ? editor : undefined
@@ -555,17 +658,22 @@ function App() {
                       onClick={event => { if (event.detail === 0) addTopic() }} onDoubleClick={addTopic}/>
                     {line.topics.map(topic => {
                       const isExpanded = expanded === topic.id
+                      const confirmed = topic.ideas.some(idea => idea.confirmed)
                       const addIdea: Editor = { kind: 'idea', line: line.id, topic: topic.id }
                       const editingTopic = editor?.kind === 'topic' && editor.topic === topic.id ? editor : undefined
                       const editTopic = (field: 'title' | 'body'): Editor => ({ ...addIdea, kind: 'topic', edit: { field, original: topic[field] } })
                       return <div className="topic" key={topic.id} data-topic={topic.id}>
-                        <div className={'note ' + topic.color} onDoubleClick={() => openEditor(addIdea)}>
+                        <div className={'note ' + topic.color + (confirmed ? ' note-confirmed' : '')}
+                          onPointerDown={event => startDrag(event, { kind: 'topic', topic })}
+                          onContextMenu={event => { if (!(event.target as Element).closest('form')) event.preventDefault() }}
+                          onDoubleClick={() => { if (Date.now() >= blockClickUntil.current) openEditor(addIdea) }}>
                           <span className="clip" aria-hidden="true"/>
                           <button className="card-click" aria-label={topic.title + ' 의견 ' + topic.ideas.length + '개'}
                             aria-expanded={isExpanded} aria-controls={isExpanded ? 'topics-' + topic.id : undefined}
+                            aria-describedby={confirmed ? 'confirmed-' + topic.id : undefined}
                             onKeyDown={event => onAddShortcut(event, () => openEditor(addIdea))}
                             onClick={event => {
-                              if (event.detail < 2 && canSwitchEditor()) {
+                              if (event.detail < 2 && Date.now() >= blockClickUntil.current && canSwitchEditor()) {
                                 closeEditor()
                                 setExpanded(isExpanded ? undefined : topic.id)
                                 setSelected(undefined)
@@ -578,7 +686,9 @@ function App() {
                             ? inlineForm(editingTopic, 'note-body-edit', textField('주제 본문', 'body', editingTopic.edit.original, false))
                             : <button className={'postit-text note-body' + (topic.body ? '' : ' empty-body')} title="주제 본문 수정"
                               onClick={event => editText(event, editTopic('body'))}>{topic.body || '본문 추가'}</button>}
-                          <span className="note-bottom" aria-hidden="true"><MessageCircle size={14}/> 의견 {topic.ideas.length}개 <ChevronDown size={15} className={isExpanded ? 'up' : ''}/></span>
+                          <span className="note-bottom"><MessageCircle size={14} aria-hidden="true"/> <span aria-hidden="true">의견 {topic.ideas.length}개</span>
+                            {confirmed && <span className="topic-confirmed-label" id={'confirmed-' + topic.id}>의견 확정됨</span>}
+                            <ChevronDown aria-hidden="true" size={15} className={isExpanded ? 'up' : ''}/></span>
                           {topic.source && <button className="origin" onClick={() => openSource(topic.source!)} onDoubleClick={event => event.stopPropagation()}><ArrowUpRight size={14}/> 출처 의견</button>}
                         </div>
                         {isExpanded && <div className="ideas" id={'topics-' + topic.id}>
@@ -589,7 +699,7 @@ function App() {
                             const editingIdea = editor?.kind === 'idea' && editor.idea === idea.id ? editor : undefined
                             return <div key={idea.id} id={'idea-' + idea.id} className="idea-wrap">
                               <div className={idea.confirmed ? 'idea confirmed' : 'idea'} data-selected={isSelected}
-                                onPointerDown={event => { if (!editingIdea) startDrag(event, idea) }}
+                                onPointerDown={event => { if (!editingIdea) startDrag(event, { kind: 'idea', idea }) }}
                                 onContextMenu={event => event.preventDefault()}
                                 onDoubleClick={() => { if (Date.now() >= blockClickUntil.current) openEditor(addComment) }}>
                                 <button className="card-click" aria-label={idea.text + ' 댓글 ' + idea.comments.length + '개'}
@@ -650,28 +760,36 @@ function App() {
             })}
           </div>
         </section>
-        {dragging && activeDrag.current && <div className="drag-preview" ref={dragPreview} aria-hidden="true"
-          style={{ transform: `translate(${activeDrag.current.x + 13}px, ${activeDrag.current.y + 13}px)` }}>{activeDrag.current.idea.text}</div>}
+        {dragging && dragSource && activeDrag.current && <div className="drag-preview" ref={dragPreview} aria-hidden="true"
+          style={{ transform: `translate(${activeDrag.current.x + 13}px, ${activeDrag.current.y + 13}px)` }}>{dragSource.kind === 'topic' ? dragSource.topic.title : dragSource.idea.text}</div>}
       </main>
     </div>
 
-    <dialog ref={modal} aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); if (!busy) setDialog(undefined) }}>
-      <div className="dialog-heading"><h2 id="dialog-title">{dialog && dialogTitles[dialog]}</h2><button className="icon" aria-label="닫기" disabled={busy} onClick={() => setDialog(undefined)}><X size={20}/></button></div>
-      {dialog === 'settings' && <div className="settings-option">
+    <dialog ref={modal} aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); if (!busy && !accessPrompt) setDialog(undefined) }}>
+      <div className="dialog-heading"><h2 id="dialog-title">{visibleDialog && dialogTitles[visibleDialog]}</h2>{!accessPrompt &&
+        <button className="icon" aria-label="닫기" disabled={busy} onClick={() => setDialog(undefined)}><X size={20}/></button>}</div>
+      {visibleDialog === 'settings' && <div className="settings-option">
         <label htmlFor="legacy-layout">모바일 UI 호환</label>
         <input id="legacy-layout" type="checkbox" checked={legacyLayout} aria-describedby="legacy-layout-description"
           onChange={event => updateLegacyLayout(event.target.checked)}/>
         <p id="legacy-layout-description">주제 추가, 의견 추가, 댓글 추가 버튼을 표시합니다.</p>
       </div>}
-      {dialog === 'info' && <dl className="tutorial">
+      {visibleDialog === 'info' && <dl className="tutorial">
         <dt>프로젝트</dt><dd>로고 왼쪽 메뉴에서 새 프로젝트를 만들거나 다른 프로젝트를 엽니다.</dd>
         <dt>빨랫줄</dt><dd>태양을 클릭하면 새 빨랫줄이 생깁니다. 줄 이름을 한 번 클릭하면 그 자리에서 수정할 수 있습니다.</dd>
         <dt>포스트잇과 댓글</dt><dd>빨랫줄을 더블클릭하면 주제, 주제를 더블클릭하면 의견, 의견을 더블클릭하면 댓글 입력칸이 열립니다. 카드에 초점을 둔 뒤 + 키로도 추가할 수 있습니다. 카드 여백이나 개수를 누르면 하위 내용이 펼쳐집니다.</dd>
         <dt>텍스트 수정</dt><dd>글자를 클릭해 바로 수정하고 체크 버튼으로 저장합니다. Esc를 누르면 취소됩니다.</dd>
+        <dt>주제 이동</dt><dd>대주제 카드를 눌러 같은 줄의 다른 위치나 다른 빨랫줄로 옮깁니다.</dd>
         <dt>의견을 주제로 만들기</dt><dd>의견 카드를 누른 채 빨랫줄까지 끌고 가서 놓습니다.</dd>
       </dl>}
-      {dialog === 'login' && <form onSubmit={event => void login(event)}><label>이메일<input type="email" name="email" required autoFocus/></label><button className="button primary save" disabled={busy}>로그인 링크 보내기</button></form>}
-      {dialog === 'share' && (link ? <div className="share-form">
+      {visibleDialog === 'login' && <form onSubmit={event => void login(event)}>
+        {invite && <p>공동 프로젝트에 참여하려면 로그인하세요.</p>}
+        <label>이메일<input type="email" name="email" required autoFocus={Boolean(supabase)} disabled={!supabase}/></label>
+        <button className="button primary" disabled={busy || !supabase}>로그인 링크 보내기</button>
+        {accessPrompt && <button type="button" className="button" disabled={busy} onClick={continueLocal}>로그인 없이 계속(로컬 저장)</button>}
+        {!supabase && <p>이 환경에서는 로컬 저장을 사용할 수 있습니다.</p>}
+      </form>}
+      {visibleDialog === 'share' && (link ? <div className="share-form">
         <label>초대 링크<input value={link} readOnly onFocus={event => event.target.select()}/></label>
         <button className="button primary" onClick={() => void navigator.clipboard.writeText(link).then(() => notify('초대 링크를 복사했습니다.')).catch(notify)}>링크 복사</button>
         <button className="button" disabled={busy} onClick={() => void share(true)}>새 링크 발급</button>

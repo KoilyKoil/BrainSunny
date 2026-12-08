@@ -7,24 +7,22 @@ export type Topic = { id: string; title: string; body: string; color: Color; ide
 export type Line = { id: string; title: string; topics: Topic[] }
 export type Project = { id: string; title: string; lines: Line[] }
 
-export function sample(): Project {
-  const idea: Idea = { id: uid(), text: '한 사람씩 돌아가며 떠오르는 단어를 하나씩 보태요.', likes: [], archivedLikes: 3, comments: [{ id: uid(), text: '채팅으로 먼저 적고 동시에 공개해도 재밌겠어요.' }], confirmed: false }
-  const topic = (title: string, body: string, color: Color, ideas: Idea[] = []): Topic => ({ id: uid(), title, body, color, ideas })
-  return { id: uid(), title: '우리의 아이디어 정원', lines: [
-    { id: uid(), title: '아이디어 모으기', topics: [
-      topic('작은 아이스브레이커', '회의를 시작하기 전에 모두가 부담 없이 참여할 수 있는 질문을 모아봐요.', 'sky', [
-        idea, { id: uid(), text: '오늘의 기분을 날씨에 빗대어 소개해요.', likes: [], archivedLikes: 2, comments: [], confirmed: false },
-      ]),
-      topic('스케치로 시작하기', '말로 설명하기 어려운 생각을 30초 스케치로 표현해 보면 어떨까요?', 'sky', [
-        { id: uid(), text: '그림에 제목을 붙이고 한 문장으로 설명해요.', likes: [], comments: [], confirmed: false },
-      ]),
-      topic('질문을 뒤집어 보기', '문제를 반대로 묻고 예상 밖의 답을 찾아봐요.', 'sky'),
-    ] },
-    { id: uid(), title: '다음에 해볼 것', topics: [
-      topic('10분 아이디어 실험', '다음 모임에서 아이디어 하나를 골라 작은 실험으로 옮겨봐요.', 'sky'),
-      topic('아이디어 아카이브', '좋았던 생각은 다음 프로젝트에서도 다시 볼 수 있게 모아둬요.', 'sky'),
-    ] },
-  ] }
+export function defaultProject(id: string = uid()): Project {
+  return {
+    id,
+    title: '기본 프로젝트',
+    lines: [{
+      id: uid(),
+      title: '빈 카테고리',
+      topics: [{
+        id: uid(), title: '빈 주제', body: '', color: 'sky',
+        ideas: [{
+          id: uid(), text: '빈 의견', likes: [], confirmed: false,
+          comments: [{ id: uid(), text: '빈 댓글' }],
+        }],
+      }],
+    }],
+  }
 }
 
 export const localKey = 'brainsunny.projects.v1'
@@ -34,9 +32,9 @@ export function loadProjects(): Project[] {
     try {
       const projects: unknown = JSON.parse(stored)
       if (Array.isArray(projects) && projects.length && projects.every(isProject)) return projects
-    } catch { /* Use the sample when saved data cannot be read. */ }
+    } catch { /* Use the default board when saved data cannot be read. */ }
   }
-  return [sample()]
+  return []
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -78,3 +76,4 @@ export function exportProject(project: Project) {
   anchor.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
