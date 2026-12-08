@@ -1,0 +1,9 @@
+{
+  "name": "brainsunny",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {"dev": "vite --host 127.0.0.1", "build": "tsc --noEmit && vite build", "preview": "vite preview --host 127.0.0.1"},
+  "dependencies": {"@supabase/supabase-js": "^2", "react": "^19", "react-dom": "^19", "lucide-react": "^0.468.0"},
+  "devDependencies": {"@types/react": "^19", "@types/react-dom": "^19", "typescript": "^5.8", "vite": "^6"}
+}
