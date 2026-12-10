@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
-import { Check, X } from 'lucide-react'
+import { Check, Hand, MoveHorizontal, X } from 'lucide-react'
 
 export function InlineForm({ label, className = '', busy = false, onChange, onSave, onCancel, children }: {
   label: string
@@ -46,14 +46,10 @@ export function InlineForm({ label, className = '', busy = false, onChange, onSa
   </form>
 }
 
-export function Scrollbar({ viewport, content, label, orientation = 'horizontal' }: {
+export function BoardScrollbar({ viewport, content }: {
   viewport: RefObject<HTMLElement | null>
   content: RefObject<HTMLElement | null>
-  label: string
-  orientation?: 'horizontal' | 'vertical'
 }) {
-  const vertical = orientation === 'vertical'
-  const offset = vertical ? 'scrollTop' : 'scrollLeft'
   const [scrollbar, setScrollbar] = useState({ position: 0, limit: 0, visibleFraction: 1 })
 
   useEffect(() => {
@@ -62,12 +58,11 @@ export function Scrollbar({ viewport, content, label, orientation = 'horizontal'
     if (!track || !body) return
 
     const syncScrollbar = () => {
-      const visible = vertical ? track.clientHeight : track.clientWidth
-      const total = vertical ? track.scrollHeight : track.scrollWidth
+      const { clientHeight, scrollHeight, scrollTop } = track
       setScrollbar({
-        position: track[offset],
-        limit: total - visible,
-        visibleFraction: total ? visible / total : 1,
+        position: scrollTop,
+        limit: scrollHeight - clientHeight,
+        visibleFraction: scrollHeight ? clientHeight / scrollHeight : 1,
       })
     }
 
@@ -80,27 +75,64 @@ export function Scrollbar({ viewport, content, label, orientation = 'horizontal'
       observer.disconnect()
       track.removeEventListener('scroll', syncScrollbar)
     }
-  }, [viewport, content, offset, vertical])
+  }, [viewport, content])
 
   if (scrollbar.limit <= 0) return null
 
-  return <input className={'scrollbar ' + (vertical ? 'board-scrollbar' : 'lane-scrollbar')} type="range"
-    aria-label={label} aria-orientation={orientation} min={0} max={scrollbar.limit} value={scrollbar.position}
+  return <input className="board-scrollbar" type="range"
+    aria-label="빨랫줄 보드 세로 스크롤" aria-orientation="vertical" min={0} max={scrollbar.limit} value={scrollbar.position}
     style={{ '--scroll-thumb-size': `${scrollbar.visibleFraction * 100}%` } as CSSProperties}
     onChange={event => {
       const track = viewport.current!
-      track[offset] = event.currentTarget.valueAsNumber
-      setScrollbar({ ...scrollbar, position: track[offset] })
+      track.scrollTop = event.currentTarget.valueAsNumber
+      setScrollbar({ ...scrollbar, position: track.scrollTop })
     }}/>
 }
 
-export function ClotheslineTrack({ heading, scrollbarLabel, children }: {
+export function ClotheslineTrack({ heading, mobileLayout, onSwipe, children }: {
   heading: ReactNode
-  scrollbarLabel?: string
+  mobileLayout: boolean
+  onSwipe?: () => void
   children: ReactNode
 }) {
   const trackRef = useRef<HTMLDivElement>(null)
   const notesRef = useRef<HTMLDivElement>(null)
+  const swipeStart = useRef<number | null>(null)
+  const [edges, setEdges] = useState({ left: false, right: false })
+  const canSwipe = mobileLayout && (edges.left || edges.right)
+
+  useLayoutEffect(() => {
+    if (!mobileLayout) return
+    const track = trackRef.current!
+
+    function syncEdges() {
+      const { scrollLeft, scrollWidth, clientWidth } = track
+      const limit = scrollWidth - clientWidth
+      const left = scrollLeft > 1
+      const right = limit - scrollLeft > 1
+      setEdges(current => current.left === left && current.right === right ? current : { left, right })
+      return Math.max(0, Math.min(limit, scrollLeft))
+    }
+
+    function onScroll() {
+      const position = syncEdges()
+      if (onSwipe && swipeStart.current !== null && Math.abs(position - swipeStart.current) > 5) {
+        swipeStart.current = null
+        onSwipe()
+      }
+    }
+
+    const observer = new ResizeObserver(syncEdges)
+    observer.observe(track)
+    observer.observe(notesRef.current!)
+    track.addEventListener('scroll', onScroll, { passive: true })
+    syncEdges()
+    return () => {
+      observer.disconnect()
+      track.removeEventListener('scroll', onScroll)
+      swipeStart.current = null
+    }
+  }, [mobileLayout, onSwipe])
 
   useEffect(() => {
     const track = trackRef.current!
@@ -148,10 +180,21 @@ export function ClotheslineTrack({ heading, scrollbarLabel, children }: {
     }
   }, [])
 
-  return <div className="lane-scroll" ref={trackRef}>
+  return <div className="lane-scroll" ref={trackRef} tabIndex={canSwipe ? 0 : undefined}
+    data-more-left={mobileLayout && edges.left || undefined} data-more-right={mobileLayout && edges.right || undefined}
+    onTouchStart={canSwipe && onSwipe ? event => {
+      const target = event.target as Element
+      swipeStart.current = event.touches.length === 1 && target.closest('.lane-header, .rope')
+        ? event.currentTarget.scrollLeft : null
+    } : undefined}
+    onTouchEnd={() => { swipeStart.current = null }} onTouchCancel={() => { swipeStart.current = null }}>
     <div className="lane-header">
       <div className="lane-heading">{heading}</div>
-      {scrollbarLabel && <Scrollbar label={scrollbarLabel} viewport={trackRef} content={notesRef}/>}
+      {canSwipe && <div className="lane-swipe-area">
+        {onSwipe && <span className="lane-swipe-hint">
+          <Hand size={15} aria-hidden="true"/><MoveHorizontal size={15} aria-hidden="true"/> 좌우로 밀어 메모 더 보기
+        </span>}
+      </div>}
     </div>
     <div className="notes" ref={notesRef}>{children}</div>
   </div>

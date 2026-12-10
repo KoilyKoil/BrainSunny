@@ -157,9 +157,6 @@ p {
 }
 .nav-heading {
   padding: 0 8px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
   font-weight: 800;
 }
 .nav-list {
@@ -348,26 +345,54 @@ p {
   scrollbar-width: thin;
   scrollbar-color: #2e7483 transparent;
 }
+.mobile-layout .lane-scroll {
+  scrollbar-width: none;
+}
+.mobile-layout .lane-scroll::-webkit-scrollbar {
+  display: none;
+}
+.lane-scroll:focus-visible {
+  outline: 2px solid #654ce2;
+  outline-offset: -2px;
+}
+.lane-scroll:is([data-more-left], [data-more-right]) {
+  mask-image: linear-gradient(to right, var(--lane-mask-left, #000), #000 18px, #000 calc(100% - 18px), var(--lane-mask-right, #000));
+}
+.lane-scroll[data-more-left] {
+  --lane-mask-left: transparent;
+}
+.lane-scroll[data-more-right] {
+  --lane-mask-right: transparent;
+}
 .lane-header {
   position: sticky;
   left: 0;
 }
-.scrollbar[type="range"] {
+.lane-swipe-area {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 var(--lane-inset);
+}
+.lane-swipe-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #103444;
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+  user-select: none;
+}
+.lane-swipe-hint svg {
+  flex: none;
+}
+.board-scrollbar[type="range"] {
   appearance: none;
   display: block;
   padding: 0;
   border: 0;
-  background: linear-gradient(#397d8b55, #397d8b55) center / var(--scrollbar-track-size) no-repeat;
-}
-.lane-scrollbar {
-  --scrollbar-track-size: 100% 6px;
-  width: calc(100% - 2 * var(--lane-inset));
-  height: 24px;
-  margin: 0 var(--lane-inset);
-  cursor: ew-resize;
-}
-.board-scrollbar {
-  --scrollbar-track-size: 6px 100%;
+  background: linear-gradient(#397d8b55, #397d8b55) center / 6px 100% no-repeat;
   grid-area: 2 / 2;
   width: var(--board-scrollbar-width);
   min-height: 0;
@@ -375,14 +400,14 @@ p {
   writing-mode: vertical-lr;
   cursor: ns-resize;
 }
-.scrollbar::-webkit-slider-thumb {
+.board-scrollbar::-webkit-slider-thumb {
   appearance: none;
   inline-size: clamp(24px, var(--scroll-thumb-size), 100%);
   block-size: 10px;
   border-radius: 5px;
   background: #2e7483;
 }
-.scrollbar::-moz-range-thumb {
+.board-scrollbar::-moz-range-thumb {
   inline-size: clamp(24px, var(--scroll-thumb-size), 100%);
   block-size: 10px;
   border: 0;

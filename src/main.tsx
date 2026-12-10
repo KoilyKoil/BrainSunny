@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, Cloud, Download, Folder, Heart, Info, Link2, LogIn, Menu, MessageCircle, Plus, Settings, Sun, Upload, X } from 'lucide-react'
 import { colors, copyProject, defaultProject, exportProject, isProject, loadProjects, localKey, uid, type Color, type Idea, type Line, type Project, type Topic } from './model'
 import { createAccountProject, ensureDefaultProject, getShared, saveShared, supabase, type Change, type SharedProject } from './cloud'
-import { ClotheslineTrack, CommentPanel, InlineForm, Scrollbar } from './board'
+import { BoardScrollbar, ClotheslineTrack, CommentPanel, InlineForm } from './board'
 import './style.css'
 
 type Editor = {
@@ -18,6 +18,7 @@ const addLabels = { line: '빨랫줄 추가', topic: '주제 추가', idea: '의
 const editLabels = { line: '빨랫줄 이름 수정', topic: '주제 수정', idea: '의견 수정', comment: '댓글 수정' }
 const palettes = { sky: '하늘', sun: '노랑', lilac: '보라', mint: '초록', peach: '분홍' }
 const legacyLayoutKey = 'brainsunny.legacyLayout'
+const swipeGuideKey = 'brainsunny.swipeGuideSeen'
 const mobileLayoutQuery = '(max-width: 750px)' // Matches the mobile layout breakpoint in style.css.
 const guestKey = 'brainsunny.localMode'
 const emptyBoard: Project = { id: '', title: 'BrainSunny', lines: [] }
@@ -106,6 +107,7 @@ function App() {
     if (savedLayout === 'true' || savedLayout === 'false') return savedLayout === 'true'
     return window.matchMedia(mobileLayoutQuery).matches
   })
+  const [swipeGuideSeen, setSwipeGuideSeen] = useState(() => localStorage.getItem(swipeGuideKey) === 'true')
   const [creatingProject, setCreatingProject] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -135,6 +137,12 @@ function App() {
   const textClickTimer = useRef<number | undefined>(undefined)
   const dirtyText = useRef(false)
   const shownTutorials = useRef(new Set<string>())
+
+  const dismissSwipeGuide = useCallback(() => {
+    setSwipeGuideSeen(true)
+    try { localStorage.setItem(swipeGuideKey, 'true') }
+    catch { /* Remember the swipe for this session when storage is unavailable. */ }
+  }, [])
 
   function notify(error: unknown) {
     setMessage(typeof error === 'string' ? error : (error as { message?: string })?.message ?? '작업을 완료할 수 없습니다.')
@@ -611,7 +619,7 @@ function App() {
     <div className="workspace">
       {menu && <button className="drawer-backdrop" tabIndex={-1} aria-label="프로젝트 메뉴 닫기" onClick={() => setMenu(false)}/>}
       <aside className="sidebar" id="projects-panel" aria-label="프로젝트" hidden={!menu}>
-        <div className="nav-heading">프로젝트 <button className="icon" aria-label="프로젝트 만들기" onClick={() => setCreatingProject(true)}><Plus size={17}/></button></div>
+        <div className="nav-heading">프로젝트</div>
         <div className="nav-list">
           <div className="nav-label">내 프로젝트</div>
           {ownProjects.map(board => <button key={board.id} className={'project-link ' + (project.id === board.id ? 'active' : '')} onClick={() => { if (canSwitchEditor()) select(board.id) }}><Folder size={17}/><span>{board.title}</span><ChevronRight size={15}/></button>)}
@@ -651,7 +659,7 @@ function App() {
               const editingLine = editor?.kind === 'line' && editor.line === line.id ? editor : undefined
               const rename = () => openEditor({ kind: 'line', line: line.id, edit: { field: 'title', original: line.title } })
               return <section key={line.id} data-line={line.id} className={drop === line.id ? 'lane drop-target' : 'lane'} aria-labelledby={'line-' + line.id}>
-                <ClotheslineTrack scrollbarLabel={legacyLayout ? line.title + ' 가로 스크롤' : undefined} heading={<>
+                <ClotheslineTrack mobileLayout={legacyLayout} onSwipe={legacyLayout && !swipeGuideSeen ? dismissSwipeGuide : undefined} heading={<>
                   <h2 id={'line-' + line.id} hidden={Boolean(editingLine)}>
                     <button className="postit-text lane-title" title="클릭하여 빨랫줄 이름 수정" onClick={rename}>{line.title}</button>
                   </h2>
@@ -769,8 +777,7 @@ function App() {
             })}
           </div>
         </section>
-        {legacyLayout && boardReady && <Scrollbar key={project.id} label="빨랫줄 보드 세로 스크롤" orientation="vertical"
-          viewport={boardViewport} content={boardContent}/>}
+        {legacyLayout && boardReady && <BoardScrollbar key={project.id} viewport={boardViewport} content={boardContent}/>}
         {dragging && dragSource && activeDrag.current && <div className="drag-preview" ref={dragPreview} aria-hidden="true"
           style={{ transform: `translate(${activeDrag.current.x + 13}px, ${activeDrag.current.y + 13}px)` }}>{dragSource.kind === 'topic' ? dragSource.topic.title : dragSource.idea.text}</div>}
       </main>
@@ -784,13 +791,14 @@ function App() {
           <label htmlFor="legacy-layout">모바일 UI 호환</label>
           <input id="legacy-layout" type="checkbox" checked={legacyLayout} aria-describedby="legacy-layout-description"
             onChange={event => updateLegacyLayout(event.target.checked)}/>
-          <p id="legacy-layout-description">추가 버튼을 표시하고, 보드 내용이 화면을 넘으면 가로 또는 세로 스크롤바를 표시합니다.</p>
+          <p id="legacy-layout-description">빨랫줄을 좌우로 밀어 메모를 볼 수 있습니다. 추가 버튼과 보드 오른쪽 세로 스크롤바를 사용합니다.</p>
         </div>
         <p className="settings-contact">문의: <a href="mailto:qwost9513@naver.com">qwost9513@naver.com</a></p>
       </>}
       {visibleDialog === 'info' && <dl className="tutorial">
         <dt>프로젝트</dt><dd>로고 왼쪽 메뉴에서 새 프로젝트를 만들거나 다른 프로젝트를 엽니다.</dd>
         <dt>빨랫줄</dt><dd>태양을 클릭하면 새 빨랫줄이 생깁니다. 줄 이름을 한 번 클릭하면 그 자리에서 수정할 수 있습니다.</dd>
+        {legacyLayout && <><dt>가로 스크롤</dt><dd>빨랫줄이나 제목 행을 좌우로 밀면 옆에 있는 메모를 볼 수 있습니다.</dd></>}
         <dt>포스트잇과 댓글</dt><dd>{legacyLayout
           ? '빨랫줄의 주제 추가 버튼을 누르면 주제 입력칸이 열립니다. 카드를 펼치면 의견 추가와 댓글 추가 버튼이 나타납니다.'
           : '빨랫줄을 더블클릭하면 주제, 주제를 더블클릭하면 의견, 의견을 더블클릭하면 댓글 입력칸이 열립니다.'} 카드에 초점을 둔 뒤 + 키로도 추가할 수 있습니다. 카드 여백이나 개수를 누르면 하위 내용이 펼쳐집니다.</dd>
