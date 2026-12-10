@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, Cloud, Download, Folder, Heart, Info, Link2, LogIn, Menu, MessageCircle, Plus, Settings, Sun, Upload, X } from 'lucide-react'
 import { colors, copyProject, defaultProject, exportProject, isProject, loadProjects, localKey, uid, type Color, type Idea, type Line, type Project, type Topic } from './model'
 import { createAccountProject, ensureDefaultProject, getShared, saveShared, supabase, type Change, type SharedProject } from './cloud'
-import { ClotheslineTrack, CommentPanel, InlineForm } from './board'
+import { ClotheslineTrack, CommentPanel, InlineForm, Scrollbar } from './board'
 import './style.css'
 
 type Editor = {
@@ -18,6 +18,7 @@ const addLabels = { line: '빨랫줄 추가', topic: '주제 추가', idea: '의
 const editLabels = { line: '빨랫줄 이름 수정', topic: '주제 수정', idea: '의견 수정', comment: '댓글 수정' }
 const palettes = { sky: '하늘', sun: '노랑', lilac: '보라', mint: '초록', peach: '분홍' }
 const legacyLayoutKey = 'brainsunny.legacyLayout'
+const mobileLayoutQuery = '(max-width: 750px)' // Matches the mobile layout breakpoint in style.css.
 const guestKey = 'brainsunny.localMode'
 const emptyBoard: Project = { id: '', title: 'BrainSunny', lines: [] }
 type DragSource = { kind: 'idea'; idea: Idea } | { kind: 'topic'; topic: Topic }
@@ -100,7 +101,11 @@ function App() {
   const [editor, setEditor] = useState<Editor>()
   const [dialog, setDialog] = useState<'share' | 'login' | 'info' | 'settings'>()
   const [menu, setMenu] = useState(false)
-  const [legacyLayout, setLegacyLayout] = useState(() => localStorage.getItem(legacyLayoutKey) === 'true')
+  const [legacyLayout, setLegacyLayout] = useState(() => {
+    const savedLayout = localStorage.getItem(legacyLayoutKey)
+    if (savedLayout === 'true' || savedLayout === 'false') return savedLayout === 'true'
+    return window.matchMedia(mobileLayoutQuery).matches
+  })
   const [creatingProject, setCreatingProject] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -115,6 +120,7 @@ function App() {
   const fileInput = useRef<HTMLInputElement>(null)
   const modal = useRef<HTMLDialogElement>(null)
   const boardViewport = useRef<HTMLElement>(null)
+  const boardContent = useRef<HTMLDivElement>(null)
   const dragPreview = useRef<HTMLDivElement>(null)
   const selectedBoard = user ? shared.find(board => board.id === active) ?? shared.find(board => board.owner === user) ?? shared[0] : undefined
   const project = user ? selectedBoard?.data ?? emptyBoard
@@ -625,7 +631,7 @@ function App() {
         </div>
       </aside>
 
-      <main className="main" aria-label={project.title} inert={menu}>
+      <main className={legacyLayout ? 'main mobile-layout' : 'main'} aria-label={project.title} inert={menu}>
         {boardReady && <button className="board-sun" aria-label="빨랫줄 추가" title="빨랫줄 추가" disabled={addingLine} onClick={() => void addLine()}>
           <Sun aria-hidden="true" strokeWidth={2}/>
           <Plus className="sun-plus" aria-hidden="true" strokeWidth={2.6}/>
@@ -634,7 +640,7 @@ function App() {
         <section ref={boardViewport} className={'board ' + (dragging ? 'dragging' : '')} aria-label="빨랫줄 보드"
           onPointerMove={moveDrag} onPointerUp={event => finishDrag(event, true)} onPointerCancel={event => finishDrag(event)}
           onLostPointerCapture={event => finishDrag(event)}>
-          <div className="lanes" key={project.id}>
+          <div className="lanes" ref={boardContent} key={project.id}>
             {!boardReady && !accessPrompt && <div className="board-status" role="status">
               {user && accountError
                 ? <><p>계정의 프로젝트를 불러올 수 없습니다.</p><button className="button" onClick={() => void openAccount(user)}>다시 시도</button></>
@@ -763,6 +769,8 @@ function App() {
             })}
           </div>
         </section>
+        {legacyLayout && boardReady && <Scrollbar key={project.id} label="빨랫줄 보드 세로 스크롤" orientation="vertical"
+          viewport={boardViewport} content={boardContent}/>}
         {dragging && dragSource && activeDrag.current && <div className="drag-preview" ref={dragPreview} aria-hidden="true"
           style={{ transform: `translate(${activeDrag.current.x + 13}px, ${activeDrag.current.y + 13}px)` }}>{dragSource.kind === 'topic' ? dragSource.topic.title : dragSource.idea.text}</div>}
       </main>
@@ -776,7 +784,7 @@ function App() {
           <label htmlFor="legacy-layout">모바일 UI 호환</label>
           <input id="legacy-layout" type="checkbox" checked={legacyLayout} aria-describedby="legacy-layout-description"
             onChange={event => updateLegacyLayout(event.target.checked)}/>
-          <p id="legacy-layout-description">추가 버튼과 빨랫줄 위의 가로 스크롤바를 사용합니다.</p>
+          <p id="legacy-layout-description">추가 버튼을 표시하고, 보드 내용이 화면을 넘으면 가로 또는 세로 스크롤바를 표시합니다.</p>
         </div>
         <p className="settings-contact">문의: <a href="mailto:qwost9513@naver.com">qwost9513@naver.com</a></p>
       </>}

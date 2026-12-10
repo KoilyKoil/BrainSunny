@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { Check, X } from 'lucide-react'
 
 export function InlineForm({ label, className = '', busy = false, onChange, onSave, onCancel, children }: {
@@ -46,6 +46,54 @@ export function InlineForm({ label, className = '', busy = false, onChange, onSa
   </form>
 }
 
+export function Scrollbar({ viewport, content, label, orientation = 'horizontal' }: {
+  viewport: RefObject<HTMLElement | null>
+  content: RefObject<HTMLElement | null>
+  label: string
+  orientation?: 'horizontal' | 'vertical'
+}) {
+  const vertical = orientation === 'vertical'
+  const offset = vertical ? 'scrollTop' : 'scrollLeft'
+  const [scrollbar, setScrollbar] = useState({ position: 0, limit: 0, visibleFraction: 1 })
+
+  useEffect(() => {
+    const track = viewport.current
+    const body = content.current
+    if (!track || !body) return
+
+    const syncScrollbar = () => {
+      const visible = vertical ? track.clientHeight : track.clientWidth
+      const total = vertical ? track.scrollHeight : track.scrollWidth
+      setScrollbar({
+        position: track[offset],
+        limit: total - visible,
+        visibleFraction: total ? visible / total : 1,
+      })
+    }
+
+    const observer = new ResizeObserver(syncScrollbar)
+    observer.observe(track)
+    observer.observe(body)
+    track.addEventListener('scroll', syncScrollbar, { passive: true })
+    syncScrollbar()
+    return () => {
+      observer.disconnect()
+      track.removeEventListener('scroll', syncScrollbar)
+    }
+  }, [viewport, content, offset, vertical])
+
+  if (scrollbar.limit <= 0) return null
+
+  return <input className={'scrollbar ' + (vertical ? 'board-scrollbar' : 'lane-scrollbar')} type="range"
+    aria-label={label} aria-orientation={orientation} min={0} max={scrollbar.limit} value={scrollbar.position}
+    style={{ '--scroll-thumb-size': `${scrollbar.visibleFraction * 100}%` } as CSSProperties}
+    onChange={event => {
+      const track = viewport.current!
+      track[offset] = event.currentTarget.valueAsNumber
+      setScrollbar({ ...scrollbar, position: track[offset] })
+    }}/>
+}
+
 export function ClotheslineTrack({ heading, scrollbarLabel, children }: {
   heading: ReactNode
   scrollbarLabel?: string
@@ -53,30 +101,6 @@ export function ClotheslineTrack({ heading, scrollbarLabel, children }: {
 }) {
   const trackRef = useRef<HTMLDivElement>(null)
   const notesRef = useRef<HTMLDivElement>(null)
-  const [scrollbar, setScrollbar] = useState({ position: 0, limit: 0, visibleFraction: 1 })
-
-  useLayoutEffect(() => {
-    if (!scrollbarLabel) return
-    const track = trackRef.current!
-    const syncScrollbar = () => {
-      const { clientWidth, scrollWidth, scrollLeft } = track
-      setScrollbar({
-        position: scrollLeft,
-        limit: scrollWidth - clientWidth,
-        visibleFraction: scrollWidth ? clientWidth / scrollWidth : 1,
-      })
-    }
-
-    const observer = new ResizeObserver(syncScrollbar)
-    observer.observe(track)
-    observer.observe(notesRef.current!)
-    track.addEventListener('scroll', syncScrollbar, { passive: true })
-    syncScrollbar()
-    return () => {
-      observer.disconnect()
-      track.removeEventListener('scroll', syncScrollbar)
-    }
-  }, [scrollbarLabel])
 
   useEffect(() => {
     const track = trackRef.current!
@@ -127,14 +151,7 @@ export function ClotheslineTrack({ heading, scrollbarLabel, children }: {
   return <div className="lane-scroll" ref={trackRef}>
     <div className="lane-header">
       <div className="lane-heading">{heading}</div>
-      {scrollbarLabel && scrollbar.limit > 0 && <input className="lane-scrollbar" type="range"
-        aria-label={scrollbarLabel} min={0} max={scrollbar.limit} value={scrollbar.position}
-        style={{ '--scroll-thumb-width': `${scrollbar.visibleFraction * 100}%` } as CSSProperties}
-        onChange={event => {
-          const track = trackRef.current!
-          track.scrollLeft = event.currentTarget.valueAsNumber
-          setScrollbar({ ...scrollbar, position: track.scrollLeft })
-        }}/>}
+      {scrollbarLabel && <Scrollbar label={scrollbarLabel} viewport={trackRef} content={notesRef}/>}
     </div>
     <div className="notes" ref={notesRef}>{children}</div>
   </div>
