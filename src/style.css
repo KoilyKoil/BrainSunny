@@ -328,6 +328,35 @@ p {
   scrollbar-width: thin;
   scrollbar-color: #2e7483 transparent;
 }
+.lane-header {
+  position: sticky;
+  left: 0;
+}
+.lane-scrollbar[type="range"] {
+  appearance: none;
+  display: block;
+  width: calc(100% - 2 * var(--lane-inset));
+  height: 24px;
+  margin: 0 var(--lane-inset);
+  padding: 0;
+  border: 0;
+  background: linear-gradient(#397d8b55, #397d8b55) center / 100% 6px no-repeat;
+  cursor: ew-resize;
+}
+.lane-scrollbar::-webkit-slider-thumb {
+  appearance: none;
+  width: clamp(24px, var(--scroll-thumb-width), 100%);
+  height: 10px;
+  border-radius: 5px;
+  background: #2e7483;
+}
+.lane-scrollbar::-moz-range-thumb {
+  width: clamp(24px, var(--scroll-thumb-width), 100%);
+  height: 10px;
+  border: 0;
+  border-radius: 5px;
+  background: #2e7483;
+}
 .notes {
   display: flex;
   align-items: flex-start;
@@ -346,6 +375,8 @@ p {
   border: 0;
   padding: 0;
   background: transparent;
+}
+button.rope {
   cursor: copy;
   touch-action: manipulation;
 }
@@ -584,6 +615,12 @@ p {
 }
 .idea-count {
   justify-self: end;
+  gap: 8px;
+}
+.idea-count > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .confirmed-label {
   color: #185c40;
@@ -838,6 +875,13 @@ textarea {
   grid-column: 1 / -1;
   color: var(--muted);
   font-size: 13px;
+}
+.settings-contact {
+  margin-top: 14px;
+  font-size: 14px;
+}
+.settings-contact a {
+  color: var(--purple);
 }
 .toast,
 .dialog-message {

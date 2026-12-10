@@ -364,7 +364,7 @@ function App() {
     window.clearTimeout(textClickTimer.current)
     if (Date.now() < blockClickUntil.current) return
     // Give a second pointer click time to turn the gesture into "add child".
-    if (event.detail === 0 || current.kind === 'comment') openEditor(current)
+    if (legacyLayout || event.detail === 0 || current.kind === 'comment') openEditor(current)
     else if (event.detail === 1) textClickTimer.current = window.setTimeout(() => openEditor(current), 480)
   }
 
@@ -645,116 +645,119 @@ function App() {
               const editingLine = editor?.kind === 'line' && editor.line === line.id ? editor : undefined
               const rename = () => openEditor({ kind: 'line', line: line.id, edit: { field: 'title', original: line.title } })
               return <section key={line.id} data-line={line.id} className={drop === line.id ? 'lane drop-target' : 'lane'} aria-labelledby={'line-' + line.id}>
-                <div className="lane-heading">
+                <ClotheslineTrack scrollbarLabel={legacyLayout ? line.title + ' 가로 스크롤' : undefined} heading={<>
                   <h2 id={'line-' + line.id} hidden={Boolean(editingLine)}>
                     <button className="postit-text lane-title" title="클릭하여 빨랫줄 이름 수정" onClick={rename}>{line.title}</button>
                   </h2>
                   {editingLine && inlineForm(editingLine, 'line-edit', textField('빨랫줄 이름', 'title', editingLine.edit!.original))}
                   {legacyLayout && <button className="line-add" onClick={addTopic}><Plus size={15}/> 주제 추가</button>}
-                </div>
-                <ClotheslineTrack>
-                  <div className="notes">
-                    <button className="rope" aria-label={line.title + ' 빨랫줄에 주제 추가'} title="빨랫줄을 더블클릭하여 주제 추가"
-                      onClick={event => { if (event.detail === 0) addTopic() }} onDoubleClick={addTopic}/>
-                    {line.topics.map(topic => {
-                      const isExpanded = expanded === topic.id
-                      const confirmed = topic.ideas.some(idea => idea.confirmed)
-                      const addIdea: Editor = { kind: 'idea', line: line.id, topic: topic.id }
-                      const editingTopic = editor?.kind === 'topic' && editor.topic === topic.id ? editor : undefined
-                      const editTopic = (field: 'title' | 'body'): Editor => ({ ...addIdea, kind: 'topic', edit: { field, original: topic[field] } })
-                      return <div className="topic" key={topic.id} data-topic={topic.id}>
-                        <div className={'note ' + topic.color + (confirmed ? ' note-confirmed' : '')}
-                          onPointerDown={event => startDrag(event, { kind: 'topic', topic })}
-                          onContextMenu={event => { if (!(event.target as Element).closest('form')) event.preventDefault() }}
-                          onDoubleClick={() => { if (Date.now() >= blockClickUntil.current) openEditor(addIdea) }}>
-                          <span className="clip" aria-hidden="true"/>
-                          <button className="card-click" aria-label={topic.title + ' 의견 ' + topic.ideas.length + '개'}
-                            aria-expanded={isExpanded} aria-controls={isExpanded ? 'topics-' + topic.id : undefined}
-                            aria-describedby={confirmed ? 'confirmed-' + topic.id : undefined}
-                            onKeyDown={event => onAddShortcut(event, () => openEditor(addIdea))}
-                            onClick={event => {
-                              if (event.detail < 2 && Date.now() >= blockClickUntil.current && canSwitchEditor()) {
-                                closeEditor()
-                                setExpanded(isExpanded ? undefined : topic.id)
-                                setSelected(undefined)
-                              }
-                            }}/>
-                          {editingTopic?.edit?.field === 'title'
-                            ? inlineForm(editingTopic, 'note-title-edit', textField('주제 제목', 'title', editingTopic.edit.original))
-                            : <button className="postit-text note-title" title="주제 제목 수정" onClick={event => editText(event, editTopic('title'))}>{topic.title}</button>}
-                          {editingTopic?.edit?.field === 'body'
-                            ? inlineForm(editingTopic, 'note-body-edit', textField('주제 본문', 'body', editingTopic.edit.original, false))
-                            : <button className={'postit-text note-body' + (topic.body ? '' : ' empty-body')} title="주제 본문 수정"
-                              onClick={event => editText(event, editTopic('body'))}>{topic.body || '본문 추가'}</button>}
-                          <span className="note-bottom"><MessageCircle size={14} aria-hidden="true"/> <span aria-hidden="true">의견 {topic.ideas.length}개</span>
-                            {confirmed && <span className="topic-confirmed-label" id={'confirmed-' + topic.id}>의견 확정됨</span>}
-                            <ChevronDown aria-hidden="true" size={15} className={isExpanded ? 'up' : ''}/></span>
-                          {topic.source && <button className="origin" onClick={() => openSource(topic.source!)} onDoubleClick={event => event.stopPropagation()}><ArrowUpRight size={14}/> 출처 의견</button>}
-                        </div>
-                        {isExpanded && <div className="ideas" id={'topics-' + topic.id}>
-                          {topic.ideas.map(idea => {
-                            const isSelected = selected === idea.id
-                            const addComment: Editor = { ...addIdea, kind: 'comment', idea: idea.id }
-                            const editIdea: Editor = { ...addComment, kind: 'idea', edit: { field: 'body', original: idea.text } }
-                            const editingIdea = editor?.kind === 'idea' && editor.idea === idea.id ? editor : undefined
-                            return <div key={idea.id} id={'idea-' + idea.id} className="idea-wrap">
-                              <div className={idea.confirmed ? 'idea confirmed' : 'idea'} data-selected={isSelected}
-                                onPointerDown={event => { if (!editingIdea) startDrag(event, { kind: 'idea', idea }) }}
-                                onContextMenu={event => event.preventDefault()}
-                                onDoubleClick={() => { if (Date.now() >= blockClickUntil.current) openEditor(addComment) }}>
-                                <button className="card-click" aria-label={idea.text + ' 댓글 ' + idea.comments.length + '개'}
-                                  aria-expanded={isSelected} aria-controls={isSelected ? 'comments-' + idea.id : undefined}
-                                  onKeyDown={event => onAddShortcut(event, () => openEditor(addComment))}
-                                  onClick={event => {
-                                    if (event.detail < 2 && Date.now() >= blockClickUntil.current && canSwitchEditor()) {
-                                      closeEditor()
-                                      setSelected(isSelected ? undefined : idea.id)
-                                    }
-                                  }}/>
-                                {idea.confirmed && <span className="confirmed-label"><Check size={14}/> 확정됨</span>}
-                                {editingIdea
-                                  ? inlineForm(editingIdea, 'idea-edit', textField('의견', 'body', editingIdea.edit!.original))
-                                  : <button className="postit-text idea-text" title="의견 수정" onClick={event => editText(event, editIdea)}>{idea.text}</button>}
-                                <span className="idea-count" aria-hidden="true"><MessageCircle size={14}/> {idea.comments.length}</span>
-                              </div>
-                              {isSelected && <>
-                                <CommentPanel id={'comments-' + idea.id}>
-                                  <strong>댓글 {idea.comments.length}개</strong>
-                                  {idea.comments.map(comment => <div key={comment.id}>
-                                    {editor?.kind === 'comment' && editor.comment === comment.id
-                                      ? inlineForm(editor, 'comment-text', textField('댓글', 'body', editor.edit!.original))
-                                      : <button className="postit-text comment-text" title="댓글 수정"
-                                        onClick={event => editText(event, { ...addComment, comment: comment.id, edit: { field: 'body', original: comment.text } })}>{comment.text}</button>}
-                                  </div>)}
-                                  {editor?.kind === 'comment' && editor.idea === idea.id && !editor.comment &&
-                                    inlineForm(editor, 'comment-text', textField('댓글', 'body'))}
-                                  {legacyLayout && <button className="idea-action" onClick={() => openEditor(addComment)}><Plus size={15}/> 댓글 추가</button>}
-                                  {confirmable && <button className="idea-action" onClick={() => changeIdea(line, topic, idea, item => { item.confirmed = !idea.confirmed })}><Check size={15}/> {idea.confirmed ? '확정 취소' : '의견 확정'}</button>}
-                                </CommentPanel>
-                                <button className={'like ' + (idea.likes.includes(actor) ? 'liked' : '')} aria-label="좋아요" aria-pressed={idea.likes.includes(actor)} onClick={() => {
-                                  const liked = !idea.likes.includes(actor)
-                                  changeIdea(line, topic, idea, item => { item.likes = liked ? [...new Set([...item.likes, actor])] : item.likes.filter(like => like !== actor) })
-                                }}><Heart size={15}/> {(idea.archivedLikes ?? 0) + idea.likes.length}</button>
-                              </>}
-                            </div>
-                          })}
-                          {editor?.kind === 'idea' && editor.topic === topic.id && !editor.idea &&
-                            <div className="idea-wrap"><div className="idea idea-draft">{inlineForm(editor, 'idea-edit', textField('의견', 'body'))}</div></div>}
-                          {legacyLayout && <button className="add-idea" onClick={() => openEditor(addIdea)}><Plus size={15}/> 의견 추가</button>}
-                        </div>}
-                      </div>
-                    })}
-                    {editor?.kind === 'topic' && editor.line === line.id && !editor.topic &&
-                      <div className="topic"><div className={'note note-draft ' + color}>
+                </>}>
+                  {legacyLayout ? <div className="rope" aria-hidden="true"/>
+                    : <button className="rope" aria-label={line.title + ' 빨랫줄에 주제 추가'} title="빨랫줄을 더블클릭하여 주제 추가"
+                      onClick={event => { if (event.detail === 0) addTopic() }} onDoubleClick={addTopic}/>}
+                  {line.topics.map(topic => {
+                    const isExpanded = expanded === topic.id
+                    const confirmed = topic.ideas.some(idea => idea.confirmed)
+                    const addIdea: Editor = { kind: 'idea', line: line.id, topic: topic.id }
+                    const editingTopic = editor?.kind === 'topic' && editor.topic === topic.id ? editor : undefined
+                    const editTopic = (field: 'title' | 'body'): Editor => ({ ...addIdea, kind: 'topic', edit: { field, original: topic[field] } })
+                    return <div className="topic" key={topic.id} data-topic={topic.id}>
+                      <div className={'note ' + topic.color + (confirmed ? ' note-confirmed' : '')}
+                        onPointerDown={event => startDrag(event, { kind: 'topic', topic })}
+                        onContextMenu={event => { if (!(event.target as Element).closest('form')) event.preventDefault() }}
+                        onDoubleClick={legacyLayout ? undefined : () => { if (Date.now() >= blockClickUntil.current) openEditor(addIdea) }}>
                         <span className="clip" aria-hidden="true"/>
-                        {inlineForm(editor, 'topic-create', <>
-                          {textField('주제 제목', 'title')}
-                          {textField('주제 본문', 'body', '', false)}
-                          <div className="swatches" aria-label="포스트잇 색상">{colors.map(tone => <button type="button" key={tone} className={tone}
-                            aria-label={palettes[tone]} aria-pressed={tone === color} onClick={() => setColor(tone)}>{tone === color && <Check size={13}/>}</button>)}</div>
-                        </>)}
-                      </div></div>}
-                  </div>
+                        <button className="card-click" aria-label={topic.title + ' 의견 ' + topic.ideas.length + '개'}
+                          aria-expanded={isExpanded} aria-controls={isExpanded ? 'topics-' + topic.id : undefined}
+                          aria-describedby={confirmed ? 'confirmed-' + topic.id : undefined}
+                          onKeyDown={event => onAddShortcut(event, () => openEditor(addIdea))}
+                          onClick={event => {
+                            if (event.detail < 2 && Date.now() >= blockClickUntil.current && canSwitchEditor()) {
+                              closeEditor()
+                              setExpanded(isExpanded ? undefined : topic.id)
+                              setSelected(undefined)
+                            }
+                          }}/>
+                        {editingTopic?.edit?.field === 'title'
+                          ? inlineForm(editingTopic, 'note-title-edit', textField('주제 제목', 'title', editingTopic.edit.original))
+                          : <button className="postit-text note-title" title="주제 제목 수정" onClick={event => editText(event, editTopic('title'))}>{topic.title}</button>}
+                        {editingTopic?.edit?.field === 'body'
+                          ? inlineForm(editingTopic, 'note-body-edit', textField('주제 본문', 'body', editingTopic.edit.original, false))
+                          : <button className={'postit-text note-body' + (topic.body ? '' : ' empty-body')} title="주제 본문 수정"
+                            onClick={event => editText(event, editTopic('body'))}>{topic.body || '본문 추가'}</button>}
+                        <span className="note-bottom"><MessageCircle size={14} aria-hidden="true"/> <span aria-hidden="true">의견 {topic.ideas.length}개</span>
+                          {confirmed && <span className="topic-confirmed-label" id={'confirmed-' + topic.id}>의견 확정됨</span>}
+                          <ChevronDown aria-hidden="true" size={15} className={isExpanded ? 'up' : ''}/></span>
+                        {topic.source && <button className="origin" onClick={() => openSource(topic.source!)} onDoubleClick={event => event.stopPropagation()}><ArrowUpRight size={14}/> 출처 의견</button>}
+                      </div>
+                      {isExpanded && <div className="ideas" id={'topics-' + topic.id}>
+                        {topic.ideas.map(idea => {
+                          const isSelected = selected === idea.id
+                          const likeCount = (idea.archivedLikes ?? 0) + idea.likes.length
+                          const commentCount = idea.comments.length
+                          const addComment: Editor = { ...addIdea, kind: 'comment', idea: idea.id }
+                          const editIdea: Editor = { ...addComment, kind: 'idea', edit: { field: 'body', original: idea.text } }
+                          const editingIdea = editor?.kind === 'idea' && editor.idea === idea.id ? editor : undefined
+                          return <div key={idea.id} id={'idea-' + idea.id} className="idea-wrap">
+                            <div className={idea.confirmed ? 'idea confirmed' : 'idea'} data-selected={isSelected}
+                              onPointerDown={event => { if (!editingIdea) startDrag(event, { kind: 'idea', idea }) }}
+                              onContextMenu={event => event.preventDefault()}
+                              onDoubleClick={legacyLayout ? undefined : () => { if (Date.now() >= blockClickUntil.current) openEditor(addComment) }}>
+                              <button className="card-click" aria-label={`${idea.text} 좋아요 ${likeCount}개 댓글 ${commentCount}개`}
+                                aria-expanded={isSelected} aria-controls={isSelected ? 'comments-' + idea.id : undefined}
+                                onKeyDown={event => onAddShortcut(event, () => openEditor(addComment))}
+                                onClick={event => {
+                                  if (event.detail < 2 && Date.now() >= blockClickUntil.current && canSwitchEditor()) {
+                                    closeEditor()
+                                    setSelected(isSelected ? undefined : idea.id)
+                                  }
+                                }}/>
+                              {idea.confirmed && <span className="confirmed-label"><Check size={14}/> 확정됨</span>}
+                              {editingIdea
+                                ? inlineForm(editingIdea, 'idea-edit', textField('의견', 'body', editingIdea.edit!.original))
+                                : <button className="postit-text idea-text" title="의견 수정" onClick={event => editText(event, editIdea)}>{idea.text}</button>}
+                              <span className="idea-count" aria-hidden="true">
+                                <span><Heart size={14}/>{likeCount}</span>
+                                <span><MessageCircle size={14}/>{commentCount}</span>
+                              </span>
+                            </div>
+                            {isSelected && <>
+                              <CommentPanel id={'comments-' + idea.id}>
+                                <strong>댓글 {commentCount}개</strong>
+                                {idea.comments.map(comment => <div key={comment.id}>
+                                  {editor?.kind === 'comment' && editor.comment === comment.id
+                                    ? inlineForm(editor, 'comment-text', textField('댓글', 'body', editor.edit!.original))
+                                    : <button className="postit-text comment-text" title="댓글 수정"
+                                      onClick={event => editText(event, { ...addComment, comment: comment.id, edit: { field: 'body', original: comment.text } })}>{comment.text}</button>}
+                                </div>)}
+                                {editor?.kind === 'comment' && editor.idea === idea.id && !editor.comment &&
+                                  inlineForm(editor, 'comment-text', textField('댓글', 'body'))}
+                                {legacyLayout && <button className="idea-action" onClick={() => openEditor(addComment)}><Plus size={15}/> 댓글 추가</button>}
+                                {confirmable && <button className="idea-action" onClick={() => changeIdea(line, topic, idea, item => { item.confirmed = !idea.confirmed })}><Check size={15}/> {idea.confirmed ? '확정 취소' : '의견 확정'}</button>}
+                              </CommentPanel>
+                              <button className={'like ' + (idea.likes.includes(actor) ? 'liked' : '')} aria-label="좋아요" aria-pressed={idea.likes.includes(actor)} onClick={() => {
+                                const liked = !idea.likes.includes(actor)
+                                changeIdea(line, topic, idea, item => { item.likes = liked ? [...new Set([...item.likes, actor])] : item.likes.filter(like => like !== actor) })
+                              }}><Heart size={15}/> {likeCount}</button>
+                            </>}
+                          </div>
+                        })}
+                        {editor?.kind === 'idea' && editor.topic === topic.id && !editor.idea &&
+                          <div className="idea-wrap"><div className="idea idea-draft">{inlineForm(editor, 'idea-edit', textField('의견', 'body'))}</div></div>}
+                        {legacyLayout && <button className="add-idea" onClick={() => openEditor(addIdea)}><Plus size={15}/> 의견 추가</button>}
+                      </div>}
+                    </div>
+                  })}
+                  {editor?.kind === 'topic' && editor.line === line.id && !editor.topic &&
+                    <div className="topic"><div className={'note note-draft ' + color}>
+                      <span className="clip" aria-hidden="true"/>
+                      {inlineForm(editor, 'topic-create', <>
+                        {textField('주제 제목', 'title')}
+                        {textField('주제 본문', 'body', '', false)}
+                        <div className="swatches" aria-label="포스트잇 색상">{colors.map(tone => <button type="button" key={tone} className={tone}
+                          aria-label={palettes[tone]} aria-pressed={tone === color} onClick={() => setColor(tone)}>{tone === color && <Check size={13}/>}</button>)}</div>
+                      </>)}
+                    </div></div>}
                 </ClotheslineTrack>
               </section>
             })}
@@ -768,16 +771,21 @@ function App() {
     <dialog ref={modal} aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); if (!busy && !accessPrompt) setDialog(undefined) }}>
       <div className="dialog-heading"><h2 id="dialog-title">{visibleDialog && dialogTitles[visibleDialog]}</h2>{!accessPrompt &&
         <button className="icon" aria-label="닫기" disabled={busy} onClick={() => setDialog(undefined)}><X size={20}/></button>}</div>
-      {visibleDialog === 'settings' && <div className="settings-option">
-        <label htmlFor="legacy-layout">모바일 UI 호환</label>
-        <input id="legacy-layout" type="checkbox" checked={legacyLayout} aria-describedby="legacy-layout-description"
-          onChange={event => updateLegacyLayout(event.target.checked)}/>
-        <p id="legacy-layout-description">주제 추가, 의견 추가, 댓글 추가 버튼을 표시합니다.</p>
-      </div>}
+      {visibleDialog === 'settings' && <>
+        <div className="settings-option">
+          <label htmlFor="legacy-layout">모바일 UI 호환</label>
+          <input id="legacy-layout" type="checkbox" checked={legacyLayout} aria-describedby="legacy-layout-description"
+            onChange={event => updateLegacyLayout(event.target.checked)}/>
+          <p id="legacy-layout-description">추가 버튼과 빨랫줄 위의 가로 스크롤바를 사용합니다.</p>
+        </div>
+        <p className="settings-contact">문의: <a href="mailto:qwost9513@naver.com">qwost9513@naver.com</a></p>
+      </>}
       {visibleDialog === 'info' && <dl className="tutorial">
         <dt>프로젝트</dt><dd>로고 왼쪽 메뉴에서 새 프로젝트를 만들거나 다른 프로젝트를 엽니다.</dd>
         <dt>빨랫줄</dt><dd>태양을 클릭하면 새 빨랫줄이 생깁니다. 줄 이름을 한 번 클릭하면 그 자리에서 수정할 수 있습니다.</dd>
-        <dt>포스트잇과 댓글</dt><dd>빨랫줄을 더블클릭하면 주제, 주제를 더블클릭하면 의견, 의견을 더블클릭하면 댓글 입력칸이 열립니다. 카드에 초점을 둔 뒤 + 키로도 추가할 수 있습니다. 카드 여백이나 개수를 누르면 하위 내용이 펼쳐집니다.</dd>
+        <dt>포스트잇과 댓글</dt><dd>{legacyLayout
+          ? '빨랫줄의 주제 추가 버튼을 누르면 주제 입력칸이 열립니다. 카드를 펼치면 의견 추가와 댓글 추가 버튼이 나타납니다.'
+          : '빨랫줄을 더블클릭하면 주제, 주제를 더블클릭하면 의견, 의견을 더블클릭하면 댓글 입력칸이 열립니다.'} 카드에 초점을 둔 뒤 + 키로도 추가할 수 있습니다. 카드 여백이나 개수를 누르면 하위 내용이 펼쳐집니다.</dd>
         <dt>텍스트 수정</dt><dd>글자를 클릭해 바로 수정하고 체크 버튼으로 저장합니다. Esc를 누르면 취소됩니다.</dd>
         <dt>주제 이동</dt><dd>대주제 카드를 눌러 같은 줄의 다른 위치나 다른 빨랫줄로 옮깁니다.</dd>
         <dt>의견을 주제로 만들기</dt><dd>의견 카드를 누른 채 빨랫줄까지 끌고 가서 놓습니다.</dd>

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Check, X } from 'lucide-react'
 
 export function InlineForm({ label, className = '', busy = false, onChange, onSave, onCancel, children }: {
@@ -46,8 +46,37 @@ export function InlineForm({ label, className = '', busy = false, onChange, onSa
   </form>
 }
 
-export function ClotheslineTrack({ children }: { children: ReactNode }) {
+export function ClotheslineTrack({ heading, scrollbarLabel, children }: {
+  heading: ReactNode
+  scrollbarLabel?: string
+  children: ReactNode
+}) {
   const trackRef = useRef<HTMLDivElement>(null)
+  const notesRef = useRef<HTMLDivElement>(null)
+  const [scrollbar, setScrollbar] = useState({ position: 0, limit: 0, visibleFraction: 1 })
+
+  useLayoutEffect(() => {
+    if (!scrollbarLabel) return
+    const track = trackRef.current!
+    const syncScrollbar = () => {
+      const { clientWidth, scrollWidth, scrollLeft } = track
+      setScrollbar({
+        position: scrollLeft,
+        limit: scrollWidth - clientWidth,
+        visibleFraction: scrollWidth ? clientWidth / scrollWidth : 1,
+      })
+    }
+
+    const observer = new ResizeObserver(syncScrollbar)
+    observer.observe(track)
+    observer.observe(notesRef.current!)
+    track.addEventListener('scroll', syncScrollbar, { passive: true })
+    syncScrollbar()
+    return () => {
+      observer.disconnect()
+      track.removeEventListener('scroll', syncScrollbar)
+    }
+  }, [scrollbarLabel])
 
   useEffect(() => {
     const track = trackRef.current!
@@ -95,7 +124,20 @@ export function ClotheslineTrack({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  return <div className="lane-scroll" ref={trackRef}>{children}</div>
+  return <div className="lane-scroll" ref={trackRef}>
+    <div className="lane-header">
+      <div className="lane-heading">{heading}</div>
+      {scrollbarLabel && scrollbar.limit > 0 && <input className="lane-scrollbar" type="range"
+        aria-label={scrollbarLabel} min={0} max={scrollbar.limit} value={scrollbar.position}
+        style={{ '--scroll-thumb-width': `${scrollbar.visibleFraction * 100}%` } as CSSProperties}
+        onChange={event => {
+          const track = trackRef.current!
+          track.scrollLeft = event.currentTarget.valueAsNumber
+          setScrollbar({ ...scrollbar, position: track.scrollLeft })
+        }}/>}
+    </div>
+    <div className="notes" ref={notesRef}>{children}</div>
+  </div>
 }
 
 export function CommentPanel({ id, children }: { id: string; children: ReactNode }) {
