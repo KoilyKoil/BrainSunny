@@ -292,7 +292,24 @@ p {
   --postit-width: 206px;
 }
 .lane {
+  position: relative;
   margin-bottom: 16px;
+}
+.lane[data-line-insert]::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  inset-inline: var(--lane-inset);
+  height: 4px;
+  border-radius: 2px;
+  background: #175a72;
+  pointer-events: none;
+}
+.lane[data-line-insert="before"]::after {
+  top: -7px;
+}
+.lane[data-line-insert="after"]::after {
+  bottom: -7px;
 }
 .lane:last-child {
   margin-bottom: 0;
@@ -312,6 +329,24 @@ p {
 }
 .lane-title {
   touch-action: manipulation;
+}
+.line-grip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+.line-grip:hover,
+.line-grip:focus-visible {
+  background: #eef9fa;
 }
 .line-add,
 .add-idea,
@@ -434,7 +469,7 @@ p {
   background: transparent;
 }
 button.rope {
-  cursor: copy;
+  cursor: grab;
   touch-action: manipulation;
 }
 .rope::before {
@@ -447,9 +482,13 @@ button.rope {
 .rope:focus-visible {
   outline-offset: -3px;
 }
-.drop-target .rope::before {
+.lane[data-rope-drop] .rope::before {
   outline: 2px solid #fff9d8;
   box-shadow: 0 0 0 4px #1a566b;
+}
+.note[data-idea-drop] {
+  outline: 3px solid #175a72;
+  outline-offset: 3px;
 }
 .topic {
   --swing-scale: 1;
@@ -629,6 +668,10 @@ button.rope {
   height: 8px;
   background: #377d92;
   pointer-events: none;
+}
+.move-idea {
+  grid-area: 3 / 1;
+  margin-top: 4px;
 }
 .idea {
   grid-area: 1 / 1;
@@ -921,6 +964,22 @@ textarea {
 }
 .settings-option label {
   cursor: pointer;
+}
+.language-option {
+  margin-bottom: 10px;
+}
+.language-option select,
+.move-idea-form select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: white;
+  color: inherit;
+}
+.move-idea-form select {
+  width: 100%;
 }
 .settings-option input {
   width: 18px;

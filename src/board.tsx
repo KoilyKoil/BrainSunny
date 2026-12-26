@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { Check, Hand, MoveHorizontal, X } from 'lucide-react'
+import type { Translate } from './i18n'
 
-export function InlineForm({ label, className = '', busy = false, onChange, onSave, onCancel, children }: {
+export function InlineForm({ t, label, className = '', busy = false, onChange, onSave, onCancel, children }: {
+  t: Translate
   label: string
   className?: string
   busy?: boolean
@@ -40,13 +42,14 @@ export function InlineForm({ label, className = '', busy = false, onChange, onSa
     }}>
     {children}
     <div className="inline-actions">
-      <button type="submit" className="inline-save" aria-label="저장" title="저장" disabled={busy}><Check size={16}/></button>
-      <button type="button" aria-label="취소" title="취소" disabled={busy} onClick={onCancel}><X size={16}/></button>
+      <button type="submit" className="inline-save" aria-label={t('save')} title={t('save')} disabled={busy}><Check size={16}/></button>
+      <button type="button" aria-label={t('cancel')} title={t('cancel')} disabled={busy} onClick={onCancel}><X size={16}/></button>
     </div>
   </form>
 }
 
-export function BoardScrollbar({ viewport, content }: {
+export function BoardScrollbar({ t, viewport, content }: {
+  t: Translate
   viewport: RefObject<HTMLElement | null>
   content: RefObject<HTMLElement | null>
 }) {
@@ -80,7 +83,7 @@ export function BoardScrollbar({ viewport, content }: {
   if (scrollbar.limit <= 0) return null
 
   return <input className="board-scrollbar" type="range"
-    aria-label="빨랫줄 보드 세로 스크롤" aria-orientation="vertical" min={0} max={scrollbar.limit} value={scrollbar.position}
+    aria-label={t('verticalScroll')} aria-orientation="vertical" min={0} max={scrollbar.limit} value={scrollbar.position}
     style={{ '--scroll-thumb-size': `${scrollbar.visibleFraction * 100}%` } as CSSProperties}
     onChange={event => {
       const track = viewport.current!
@@ -89,7 +92,8 @@ export function BoardScrollbar({ viewport, content }: {
     }}/>
 }
 
-export function ClotheslineTrack({ heading, mobileLayout, onSwipe, children }: {
+export function ClotheslineTrack({ t, heading, mobileLayout, onSwipe, children }: {
+  t: Translate
   heading: ReactNode
   mobileLayout: boolean
   onSwipe?: () => void
@@ -192,7 +196,7 @@ export function ClotheslineTrack({ heading, mobileLayout, onSwipe, children }: {
       <div className="lane-heading">{heading}</div>
       {canSwipe && <div className="lane-swipe-area">
         {onSwipe && <span className="lane-swipe-hint">
-          <Hand size={15} aria-hidden="true"/><MoveHorizontal size={15} aria-hidden="true"/> 좌우로 밀어 메모 더 보기
+          <Hand size={15} aria-hidden="true"/><MoveHorizontal size={15} aria-hidden="true"/> {t('swipe')}
         </span>}
       </div>}
     </div>

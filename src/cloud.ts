@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { defaultProject, isProject, type Project } from './model'
+import { AppError, type Locale } from './i18n'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
@@ -18,7 +19,7 @@ export async function createAccountProject(project: Project) {
   if (error) throw error
 }
 
-export async function ensureDefaultProject(userId: string, boards: SharedProject[]) {
+export async function ensureDefaultProject(userId: string, boards: SharedProject[], locale: Locale) {
   if (boards.some(board => board.owner === userId)) return false
 
   // Concurrent first sign-ins must address the same board, even across devices.
@@ -27,7 +28,7 @@ export async function ensureDefaultProject(userId: string, boards: SharedProject
   bytes[8] = (bytes[8] & 0x3f) | 0x80
   const hex = Array.from(bytes.slice(0, 16), byte => byte.toString(16).padStart(2, '0')).join('')
   const id = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
-  await createAccountProject(defaultProject(id))
+  await createAccountProject(defaultProject(id, locale))
   return true
 }
 
@@ -35,7 +36,7 @@ export async function saveShared(id: string, change: Change) {
   for (let attempt = 0; attempt < 6; attempt++) {
     const { data: board, error } = await supabase!.from('boards').select('data,revision').eq('id', id).single()
     if (error) throw error
-    if (!isProject(board.data)) throw new Error('공동 프로젝트 데이터를 읽을 수 없습니다.')
+    if (!isProject(board.data)) throw new AppError('invalidBoard')
     const draft = structuredClone(board.data)
     change(draft)
     const { data, error: saveError } = await supabase!.rpc('save_board', {
@@ -44,5 +45,5 @@ export async function saveShared(id: string, change: Change) {
     if (saveError) throw saveError
     if (data) return
   }
-  throw new Error('여러 변경이 동시에 발생했습니다. 잠시 후 다시 저장해 주세요.')
+  throw new AppError('saveConflict')
 }
